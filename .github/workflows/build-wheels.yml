@@ -17,16 +17,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows x64, os: windows-latest, archs: AMD64 }
-          - { name: Linux x86_64, os: ubuntu-latest, archs: x86_64 }
-          - { name: macOS arm64, os: macos-14, archs: arm64 }
+          - { name: Windows x64, os: windows-latest, archs: AMD64, platform: windows-x64 }
+          - { name: Linux x86_64, os: ubuntu-latest, archs: x86_64, platform: linux-x86_64 }
+          - { name: macOS arm64, os: macos-latest, archs: arm64, platform: macos-arm64 }
     steps:
       - uses: actions/checkout@v7
 
       - name: Build wheel
         uses: pypa/cibuildwheel@v4.3
         env:
-          # The plugin only uses the VapourSynth C API, so one interpreter is enough;
+          # The plugin only uses the VapourSynth and AviSynth+ APIs, so one interpreter is enough;
           # the wheel is re-tagged to py3-none below.
           CIBW_BUILD: cp312-*
           CIBW_SKIP: '*-musllinux*'
@@ -50,10 +50,31 @@ jobs:
           python -m wheel tags --python-tag py3 --abi-tag none --remove wheelhouse/*.whl
           ls wheelhouse
 
+      # AviSynth+ (and manual VapourSynth installs) need the bare plugin file, not a wheel.
+      - name: Package plugin binary
+        shell: bash
+        run: |
+          version=$(sed -n "s/^  version : '\(.*\)'$/\1/p" meson.build)
+          mkdir -p plugin
+          python - <<'EOF'
+          import glob, os, zipfile
+          wheel = glob.glob("wheelhouse/*.whl")[0]
+          with zipfile.ZipFile(wheel) as z:
+              for name in z.namelist():
+                  if "/plugins/" in name and name.rsplit(".", 1)[-1] in ("dll", "so", "dylib"):
+                      with open(os.path.join("plugin", os.path.basename(name)), "wb") as f:
+                          f.write(z.read(name))
+          EOF
+          cp readme.rst LICENSE plugin/
+          ls plugin
+          (cd plugin && python -m zipfile -c "../Frfun7-${version}-${{ matrix.platform }}.zip" *)
+
       - uses: actions/upload-artifact@v7
         with:
           name: wheel-${{ matrix.os }}
-          path: wheelhouse/*.whl
+          path: |
+            wheelhouse/*.whl
+            Frfun7-*.zip
 
   release:
     name: GitHub release
@@ -70,5 +91,7 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v3
         with:
-          files: dist/*.whl
+          files: |
+            dist/**/*.whl
+            dist/**/*.zip
           generate_release_notes: true

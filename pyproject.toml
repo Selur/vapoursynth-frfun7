@@ -5,7 +5,7 @@ requires = ['meson-python>=0.15']
 [project]
 name = 'vapoursynth-frfun7'
 dynamic = ['version']
-description = 'Frfun7 spatial fractal denoising plugin for VapourSynth (API 4)'
+description = 'Frfun7 spatial fractal denoising plugin for VapourSynth (API 4) and AviSynth+'
 readme = 'readme.rst'
 requires-python = '>=3.8'
 license = { file = 'LICENSE' }

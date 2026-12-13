@@ -97,15 +97,25 @@ def main():
     r = noise_level(out_gray) / noise_level(inp_gray)
     check(r < 0.8, "GRAY8 clip is denoised (residual noise %.3f)" % r)
 
-    # 2. The SIMD and the scalar code paths produce identical output in every mode.
+    # 2. Every instruction set this CPU offers and the automatic choice match the C code (opt=0) in every mode.
+    names = {-1: "auto", 1: "SSE2", 2: "SSE4.1", 3: "AVX", 4: "AVX2", 5: "NEON"}
+    available = []
+    for opt in (-1, 1, 2, 3, 4, 5):
+        try:
+            frfun7(src420, opt=opt)
+            available.append(opt)
+        except vs.Error:
+            print("skip", names[opt], "is not supported by this CPU or build")
+    check(-1 in available, "opt=-1 picks an instruction set")
     for p in range(8):
         for r1 in (2, 3):
             for tp1 in ((0, 1) if p & 1 else (0,)):
-                simd = to_arrays(frfun7(src420, p=p, r1=r1, tp1=tp1, opt=1))
                 scalar = to_arrays(frfun7(src420, p=p, r1=r1, tp1=tp1, opt=0))
-                check(same(simd, scalar), "p=%d r1=%d tp1=%d: SIMD output is bit exact with the scalar code" % (p, r1, tp1))
-                check(all(0 <= int(a.min()) and int(a.max()) <= 255 for fa in simd for a in fa),
+                check(all(0 <= int(a.min()) and int(a.max()) <= 255 for fa in scalar for a in fa),
                       "p=%d r1=%d tp1=%d: output stays within range" % (p, r1, tp1))
+                for opt in available:
+                    simd = to_arrays(frfun7(src420, p=p, r1=r1, tp1=tp1, opt=opt))
+                    check(same(simd, scalar), "p=%d r1=%d tp1=%d: %s output is bit exact with the C code" % (p, r1, tp1, names[opt]))
 
     # 3. A larger lambda removes more noise, a larger threshold lets more blocks be filtered.
     weak = noise_level(to_arrays(frfun7(src_gray, l=0.5)))
@@ -159,13 +169,24 @@ def main():
             raise SystemExit("FAIL: %s was accepted" % core.get_video_format(fmt).name)
 
     # 10. Invalid parameters are rejected.
-    for kwargs in [dict(l=-1), dict(t=-1), dict(tuv=-1), dict(r1=1), dict(r1=4)]:
+    for kwargs in [dict(l=-1), dict(t=-1), dict(tuv=-1), dict(r1=1), dict(r1=4), dict(opt=-2), dict(opt=6)]:
         try:
             frfun7(src420, **kwargs)
         except vs.Error:
             check(True, "%r is rejected" % (kwargs,))
         else:
             raise SystemExit("FAIL: %r was accepted" % (kwargs,))
+
+    # 11. Planes smaller than the search window are rejected, unless they are not processed.
+    tiny = core.std.BlankClip(width=16, height=16, format=vs.YUV420P8)
+    try:
+        frfun7(tiny)
+    except vs.Error:
+        check(True, "a clip with 8x8 chroma planes is rejected")
+    else:
+        raise SystemExit("FAIL: a clip with 8x8 chroma planes was accepted")
+    frfun7(tiny, tuv=0).get_frame(0)
+    check(True, "a clip with 8x8 chroma planes is accepted with tuv=0")
 
     print("all tests passed")
 
